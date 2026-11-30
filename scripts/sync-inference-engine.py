@@ -158,6 +158,20 @@ def install_formula(path, formula, tag):
     return True
 
 
+def verify_existing_branch(formula, branch, base, head):
+    existing = api("/repos/" + REPOSITORY + "/contents/Formula/inference-engine.rb?ref=" + branch)
+    if existing is None or base64.b64decode(existing["content"]) != formula:
+        raise ValueError("Existing update branch differs from the published formula")
+    commit = api("/repos/" + REPOSITORY + "/git/commits/" + head)
+    verification = commit.get("verification")
+    if verification is None or verification.get("verified") is not True:
+        raise ValueError("Existing formula commit is not GitHub-verified")
+    files = api("/repos/" + REPOSITORY + "/compare/" + base + "..." + head)["files"]
+    if (len(files) != 1 or files[0]["filename"] != "Formula/inference-engine.rb"
+            or files[0]["status"] not in ("added", "modified")):
+        raise ValueError("Existing update branch contains unrelated changes")
+
+
 def propose(formula, tag):
     """Create a GitHub-signed commit on a dedicated branch, then a reviewable PR."""
     number(tag)
@@ -171,6 +185,9 @@ def propose(formula, tag):
     ref = api("/repos/" + REPOSITORY + "/git/ref/heads/" + branch)
     if ref is None:
         api("/repos/" + REPOSITORY + "/git/refs", {"ref": "refs/heads/" + branch, "sha": base})
+    if ref is None or ref["object"]["sha"] == base:
+        # A previous attempt may have created only the unchanged staging ref.
+        # The same expected-head mutation safely resumes that exact state.
         result = api("/graphql", {
             "query": "mutation($input:CreateCommitOnBranchInput!){createCommitOnBranch(input:$input){commit{oid signature{isValid}}}}",
             "variables": {"input": {
@@ -182,12 +199,11 @@ def propose(formula, tag):
         if result.get("errors"):
             raise ValueError("Formula commit failed: " + json.dumps(result["errors"]))
         commit = result["data"]["createCommitOnBranch"]["commit"]
-        if not commit.get("signature", {}).get("isValid"):
+        signature = commit.get("signature")
+        if signature is None or signature.get("isValid") is not True:
             raise ValueError("Formula commit is not GitHub-verified")
     else:
-        existing = api("/repos/" + REPOSITORY + "/contents/Formula/inference-engine.rb?ref=" + branch)
-        if existing is None or base64.b64decode(existing["content"]) != formula:
-            raise ValueError("Existing update branch differs from the published formula")
+        verify_existing_branch(formula, branch, base, ref["object"]["sha"])
     pulls = api("/repos/" + REPOSITORY + "/pulls?state=all&head=legra-ai:" + branch)
     if pulls:
         if len(pulls) != 1 or pulls[0]["state"] != "open":

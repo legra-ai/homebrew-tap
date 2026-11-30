@@ -138,6 +138,59 @@ class SyncTests(unittest.TestCase):
                 sync.propose(b'class InferenceEngine < Formula\n  version "0.1.0-alpha.15"\nend\n', 'v0.1.0-alpha.15')
         self.assertEqual(writes, [])
 
+    def existing_branch_api(self, writes, partial=False, verified=True, extra_file=False):
+        def api(path, body=None):
+            if body is not None:
+                writes.append(path)
+            if path.endswith('/git/ref/heads/main'):
+                return {"object": {"sha": "a" * 40}}
+            if '/contents/Formula/' in path:
+                if partial or path.endswith('?ref=' + 'a' * 40):
+                    return None
+                return {"content": base64.b64encode(b'verified formula').decode()}
+            if '/git/ref/heads/automation/' in path:
+                return {"object": {"sha": ('a' if partial else 'b') * 40}}
+            if path == '/graphql':
+                return {"data": {"createCommitOnBranch": {"commit": {"oid": "b" * 40, "signature": {"isValid": True}}}}}
+            if '/git/commits/' in path:
+                return {"verification": {"verified": verified}}
+            if '/compare/' in path:
+                files = [{"filename": "Formula/inference-engine.rb", "status": "added"}]
+                if extra_file:
+                    files.append({"filename": "README.md", "status": "modified"})
+                return {"files": files}
+            if '/pulls?' in path:
+                return []
+            return {"html_url": "https://github.com/legra-ai/homebrew-tap/pull/1"}
+        return api
+
+    def test_interrupted_branch_creation_resumes_with_the_expected_head_guard(self):
+        writes = []
+        with patch.object(sync, 'api', side_effect=self.existing_branch_api(writes, partial=True)), patch('builtins.print'):
+            sync.propose(b'verified formula', 'v0.1.0-alpha.14')
+        self.assertIn('/graphql', writes)
+        self.assertFalse(any(path.endswith('/git/refs') for path in writes))
+
+    def test_existing_unverified_branch_cannot_bypass_the_signature_guard(self):
+        writes = []
+        with patch.object(sync, 'api', side_effect=self.existing_branch_api(writes, verified=False)):
+            with self.assertRaisesRegex(ValueError, 'verified'):
+                sync.propose(b'verified formula', 'v0.1.0-alpha.14')
+        self.assertEqual(writes, [])
+
+    def test_existing_branch_with_unrelated_changes_is_not_proposed(self):
+        writes = []
+        with patch.object(sync, 'api', side_effect=self.existing_branch_api(writes, extra_file=True)):
+            with self.assertRaisesRegex(ValueError, 'unrelated'):
+                sync.propose(b'verified formula', 'v0.1.0-alpha.14')
+        self.assertEqual(writes, [])
+
+    def test_existing_verified_formula_only_branch_can_be_proposed(self):
+        writes = []
+        with patch.object(sync, 'api', side_effect=self.existing_branch_api(writes)), patch('builtins.print'):
+            sync.propose(b'verified formula', 'v0.1.0-alpha.14')
+        self.assertEqual(writes, ['/repos/legra-ai/homebrew-tap/pulls'])
+
     def test_unverified_commit_cannot_be_proposed_for_review(self):
         writes = []
         def api(path, body=None):
