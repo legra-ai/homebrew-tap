@@ -151,6 +151,7 @@ def install_formula(path, formula, tag):
         temporary = Path(staged.name)
         staged.write(formula)
     try:
+        temporary.chmod(0o644)
         temporary.replace(path)
     finally:
         temporary.unlink(missing_ok=True)

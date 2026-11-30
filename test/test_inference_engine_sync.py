@@ -182,6 +182,7 @@ class SyncTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             path = Path(d) / "inference-engine.rb"
             self.assertTrue(sync.install_formula(path, formula, release["tag_name"]))
+            self.assertEqual(path.stat().st_mode & 0o777, 0o644)
             self.assertFalse(sync.install_formula(path, formula, release["tag_name"]))
             with self.assertRaisesRegex(ValueError, "version"):
                 sync.install_formula(path, formula + b"# different", release["tag_name"])
