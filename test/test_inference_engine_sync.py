@@ -41,6 +41,18 @@ class SyncTests(unittest.TestCase):
         with patch.object(sync, "download", side_effect=lambda url, limit: payloads[url]), patch.object(sync, "checksum", side_effect=lambda url, limit: hashlib.sha256(payloads[url]).hexdigest()):
             return sync.verified_formula(release)
 
+    def test_scheduled_updates_propose_prs_and_installation_is_validated(self):
+        workflow = (ROOT / '.github/workflows/sync-inference-engine.yml').read_text()
+        self.assertIn('schedule:', workflow)
+        self.assertIn('RELEASE_MERGER_APP_ID', workflow)
+        self.assertIn('RELEASE_MERGER_APP_KEY', workflow)
+        self.assertIn('scripts/sync-inference-engine.py --propose', workflow)
+        self.assertNotIn('git push', workflow)
+        tests = (ROOT / '.github/workflows/test.yml').read_text()
+        self.assertIn('brew install legra-ai/tap/inference-engine', tests)
+        self.assertIn('brew test legra-ai/tap/inference-engine', tests)
+        self.assertIn('test_inference_engine_sync.py', tests)
+
     def test_complete_release_checks_archives_manifests_checksums_and_formula(self):
         release, payloads, formula = self.fixture()
         self.assertEqual(self.verify(release, payloads), formula)
