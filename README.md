@@ -24,6 +24,21 @@ operators, but the licensor service is not installed.
 brew install legra-ai/tap/dotenvage
 ```
 
+## Install inference-engine
+
+```bash
+brew install legra-ai/tap/inference-engine
+```
+
+The formula installs the standalone Rust executable on Apple silicon macOS and
+Linux x64/ARM64. See the [installation guide](https://legra-ai.github.io/inference-engine/install/)
+for platform requirements and other installation methods.
+
+`inference-engine` updates are proposed from the upstream release's generated
+formula. The updater verifies the release's source revision, archive bytes,
+GitHub asset digests and SHA-256 files before opening a signed update PR.
+Homebrew installation tests run before review; the updater never writes `main`.
+
 ## Upgrade
 
 ```bash
