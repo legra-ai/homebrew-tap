@@ -3,6 +3,7 @@ import copy
 import hashlib
 import importlib.util
 import json
+import io
 from pathlib import Path
 import tempfile
 import unittest
@@ -85,6 +86,13 @@ class SyncTests(unittest.TestCase):
         release["target_commitish"] = "c" * 40
         with self.assertRaisesRegex(ValueError, "revision"):
             self.verify(release, payloads)
+
+    def test_api_writes_use_json_at_the_transport_boundary(self):
+        with patch.object(sync, 'urlopen', return_value=io.BytesIO(b'{"ok": true}')) as request:
+            self.assertEqual(sync.api('/graphql', {'query': 'test'}), {'ok': True})
+        sent = request.call_args.args[0]
+        self.assertEqual(sent.get_header('Content-type'), 'application/json')
+        self.assertEqual(json.loads(sent.data), {'query': 'test'})
 
     def test_update_proposals_use_a_signed_commit_on_a_separate_branch(self):
         writes = []

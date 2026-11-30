@@ -26,7 +26,8 @@ def number(tag):
 def api(path, body=None):
     if not path.startswith("/") or "://" in path:
         raise ValueError("Expected an API-relative path")
-    headers = {"Accept": "application/vnd.github+json", "User-Agent": "legra-formula-sync"}
+    headers = {"Accept": "application/vnd.github+json", "User-Agent": "legra-formula-sync",
+               "Content-Type": "application/json"}
     if token := os.environ.get("GH_TOKEN"):
         headers["Authorization"] = "Bearer " + token
     data = None if body is None else json.dumps(body).encode()
