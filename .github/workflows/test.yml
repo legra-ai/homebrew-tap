@@ -23,17 +23,23 @@ jobs:
       - run: python3 -m unittest discover -s test -p test_inference_engine_sync.py
 
   inference-engine-installation:
-    runs-on: macos-15
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15, ubuntu-24.04, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.os }}
     env:
       HOMEBREW_NO_AUTO_UPDATE: '1'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - uses: Homebrew/actions/setup-homebrew@b4c226ae32acab42c7c2c0745ad224a1e9958022
       - name: Register this checkout as the test tap
         run: |
           brew_root="$(brew --repository)" || exit 1
           tap="$brew_root/Library/Taps/legra-ai/homebrew-tap"
           mkdir -p "${tap%/*}" || exit 1
           ln -s "$GITHUB_WORKSPACE" "$tap" || exit 1
+      - run: brew trust --tap legra-ai/tap
       - run: brew style legra-ai/tap/inference-engine
       - run: brew install legra-ai/tap/inference-engine
       - run: brew test legra-ai/tap/inference-engine

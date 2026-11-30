@@ -54,6 +54,9 @@ class SyncTests(unittest.TestCase):
         self.assertIn('brew install legra-ai/tap/inference-engine', tests)
         self.assertIn('brew test legra-ai/tap/inference-engine', tests)
         self.assertIn('test_inference_engine_sync.py', tests)
+        self.assertIn('os: [macos-15, ubuntu-24.04, ubuntu-24.04-arm]', tests)
+        self.assertIn('Homebrew/actions/setup-homebrew@', tests)
+        self.assertIn('brew trust --tap legra-ai/tap', tests)
 
     def test_complete_release_checks_archives_manifests_checksums_and_formula(self):
         release, payloads, formula = self.fixture()
