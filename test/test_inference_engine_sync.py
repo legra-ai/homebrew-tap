@@ -1,0 +1,149 @@
+"""Only a complete published upstream release may update the Homebrew formula."""
+import copy
+import hashlib
+import importlib.util
+import json
+from pathlib import Path
+import tempfile
+import unittest
+from unittest.mock import patch
+
+ROOT = Path(__file__).resolve().parents[1]
+spec = importlib.util.spec_from_file_location("sync_inference", ROOT / "scripts/sync-inference-engine.py")
+sync = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(sync)
+
+class SyncTests(unittest.TestCase):
+    def fixture(self):
+        version = "0.1.0-alpha.14"
+        base = "https://github.com/legra-ai/inference-engine/releases/download/v" + version + "/"
+        payloads = {}
+        lines = ["class InferenceEngine < Formula", '  version "' + version + '"']
+        for target in sync.TARGETS:
+            name = "inference-engine-" + target + ".zip"
+            data = b"original binary archive " + target.encode()
+            digest = hashlib.sha256(data).hexdigest()
+            payloads[base + name] = data
+            payloads[base + name + ".sha256"] = (digest + "  " + name + "\n").encode()
+            manifest = {"version": version, "revision": "a" * 40, "target": target,
+                        "archive": name, "archive_sha256": digest, "binary_sha256": "b" * 64}
+            payloads[base + "inference-engine-" + target + ".json"] = json.dumps(manifest).encode()
+            lines += ['  url "' + base + name + '"', '  sha256 "' + digest + '"']
+        formula = ("\n".join(lines) + "\nend\n").encode()
+        payloads[base + "inference-engine.rb"] = formula
+        assets = [{"name": url.rsplit("/", 1)[1], "browser_download_url": url,
+                   "digest": "sha256:" + hashlib.sha256(data).hexdigest()}
+                  for url, data in payloads.items()]
+        release = {"tag_name": "v" + version, "draft": False, "prerelease": True, "target_commitish": "a" * 40, "assets": assets}
+        return release, payloads, formula
+
+    def verify(self, release, payloads):
+        with patch.object(sync, "download", side_effect=lambda url, limit: payloads[url]), patch.object(sync, "checksum", side_effect=lambda url, limit: hashlib.sha256(payloads[url]).hexdigest()):
+            return sync.verified_formula(release)
+
+    def test_complete_release_checks_archives_manifests_checksums_and_formula(self):
+        release, payloads, formula = self.fixture()
+        self.assertEqual(self.verify(release, payloads), formula)
+
+    def test_archive_identity_mismatch_is_fatal(self):
+        release, payloads, _ = self.fixture()
+        archive = next(url for url in payloads if url.endswith(".zip"))
+        payloads[archive] += b"tampered"
+        with self.assertRaisesRegex(ValueError, "checksum"):
+            self.verify(release, payloads)
+
+    def test_formula_cannot_point_to_a_different_release(self):
+        release, payloads, _ = self.fixture()
+        url = next(url for url in payloads if url.endswith(".rb"))
+        payloads[url] = payloads[url].replace(b"alpha.14/", b"alpha.99/")
+        next(asset for asset in release["assets"] if asset["name"].endswith(".rb"))["digest"] = "sha256:" + hashlib.sha256(payloads[url]).hexdigest()
+        with self.assertRaisesRegex(ValueError, "formula"):
+            self.verify(release, payloads)
+
+    def test_mixed_source_revisions_are_rejected(self):
+        release, payloads, _ = self.fixture()
+        url = next(url for url in payloads if url.endswith(".json"))
+        payloads[url] = payloads[url].replace(("a" * 40).encode(), ("c" * 40).encode())
+        next(asset for asset in release["assets"] if asset["browser_download_url"] == url)["digest"] = "sha256:" + hashlib.sha256(payloads[url]).hexdigest()
+        with self.assertRaisesRegex(ValueError, "revision"):
+            self.verify(release, payloads)
+
+    def test_manifest_revision_must_match_the_exact_release_target(self):
+        release, payloads, _ = self.fixture()
+        release["target_commitish"] = "c" * 40
+        with self.assertRaisesRegex(ValueError, "revision"):
+            self.verify(release, payloads)
+
+    def test_update_proposals_use_a_signed_commit_on_a_separate_branch(self):
+        writes = []
+        def api(path, body=None):
+            if body is not None:
+                writes.append((path, body))
+            if path.endswith("/git/ref/heads/main"):
+                return {"object": {"sha": "a" * 40}}
+            if "/git/ref/heads/automation/" in path:
+                return None
+            if path == "/graphql":
+                return {"data": {"createCommitOnBranch": {"commit": {"oid": "b" * 40, "signature": {"isValid": True}}}}}
+            if "/pulls?" in path:
+                return []
+            return {"html_url": "https://github.com/legra-ai/homebrew-tap/pull/1"}
+        with patch.object(sync, "api", side_effect=api), patch('builtins.print'):
+            sync.propose(b"verified formula", "v0.1.0-alpha.14")
+        ref = next(body for path, body in writes if path.endswith('/git/refs'))
+        self.assertEqual(ref['ref'], 'refs/heads/automation/inference-engine-0.1.0-alpha.14')
+        mutation = next(body for path, body in writes if path == '/graphql')
+        self.assertEqual(mutation['variables']['input']['expectedHeadOid'], 'a' * 40)
+        self.assertNotEqual(mutation['variables']['input']['branch']['branchName'], 'main')
+        self.assertTrue(any(path.endswith('/pulls') for path, body in writes))
+
+    def test_unverified_commit_cannot_be_proposed_for_review(self):
+        writes = []
+        def api(path, body=None):
+            if body is not None:
+                writes.append(path)
+            if path.endswith('/git/ref/heads/main'):
+                return {"object": {"sha": "a" * 40}}
+            if '/git/ref/heads/automation/' in path:
+                return None
+            if path == '/graphql':
+                return {"data": {"createCommitOnBranch": {"commit": {"oid": "b" * 40, "signature": {"isValid": False}}}}}
+            return {}
+        with patch.object(sync, 'api', side_effect=api):
+            with self.assertRaisesRegex(ValueError, 'verified'):
+                sync.propose(b'verified formula', 'v0.1.0-alpha.14')
+        self.assertFalse(any(path.endswith('/pulls') for path in writes))
+
+    def test_unpublished_and_incomplete_latest_release_never_fall_back(self):
+        release, payloads, _ = self.fixture()
+        draft = copy.deepcopy(release)
+        draft["draft"] = True
+        draft["tag_name"] = "v0.1.0-alpha.15"
+        self.assertEqual(sync.latest([draft, release]), release)
+        release["assets"] = []
+        with self.assertRaisesRegex(ValueError, "asset"):
+            self.verify(release, payloads)
+
+    def test_untrusted_download_urls_and_duplicate_assets_are_rejected(self):
+        for mutation in ("url", "duplicate"):
+            release, payloads, _ = self.fixture()
+            if mutation == "url":
+                release["assets"][0]["browser_download_url"] = "https://example.com/replacement"
+            else:
+                release["assets"].append(release["assets"][0])
+            with self.assertRaisesRegex(ValueError, "asset"):
+                self.verify(release, payloads)
+
+    def test_sync_is_idempotent_but_cannot_downgrade_or_rewrite_a_version(self):
+        release, _, formula = self.fixture()
+        with tempfile.TemporaryDirectory() as d:
+            path = Path(d) / "inference-engine.rb"
+            self.assertTrue(sync.install_formula(path, formula, release["tag_name"]))
+            self.assertFalse(sync.install_formula(path, formula, release["tag_name"]))
+            with self.assertRaisesRegex(ValueError, "version"):
+                sync.install_formula(path, formula + b"# different", release["tag_name"])
+            with self.assertRaisesRegex(ValueError, "downgrade"):
+                sync.install_formula(path, formula, "v0.1.0-alpha.13")
+
+if __name__ == "__main__":
+    unittest.main()
