@@ -127,19 +127,25 @@ def verified_formula(release):
     return formula
 
 
-def install_formula(path, formula, tag):
+def needs_update(current_formula, formula, tag):
     proposed = number(tag)
-    if path.exists():
-        current = re.findall(rb'^  version "([^"\n]+)"$', path.read_bytes(), re.M)
+    if current_formula is not None:
+        current = re.findall(rb'^  version "([^"\n]+)"$', current_formula, re.M)
         if len(current) != 1:
             raise ValueError("Expected one installed formula version")
         previous = number("v" + current[0].decode())
         if proposed < previous:
             raise ValueError("Refusing formula downgrade")
         if proposed == previous:
-            if path.read_bytes() != formula:
+            if current_formula != formula:
                 raise ValueError("Published formula changed for an existing version")
             return False
+    return True
+
+
+def install_formula(path, formula, tag):
+    if not needs_update(path.read_bytes() if path.exists() else None, formula, tag):
+        return False
     path.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.NamedTemporaryFile(dir=path.parent, delete=False) as staged:
         temporary = Path(staged.name)
@@ -155,6 +161,11 @@ def propose(formula, tag):
     """Create a GitHub-signed commit on a dedicated branch, then a reviewable PR."""
     number(tag)
     base = api("/repos/" + REPOSITORY + "/git/ref/heads/main")["object"]["sha"]
+    current = api("/repos/" + REPOSITORY + "/contents/Formula/inference-engine.rb?ref=" + base)
+    current_formula = base64.b64decode(current["content"]) if current is not None else None
+    if not needs_update(current_formula, formula, tag):
+        print("Main already contains the published formula")
+        return
     branch = "automation/inference-engine-" + tag[1:]
     ref = api("/repos/" + REPOSITORY + "/git/ref/heads/" + branch)
     if ref is None:

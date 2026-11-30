@@ -1,5 +1,6 @@
 """Only a complete published upstream release may update the Homebrew formula."""
 import copy
+import base64
 import hashlib
 import importlib.util
 import json
@@ -103,6 +104,8 @@ class SyncTests(unittest.TestCase):
                 return {"object": {"sha": "a" * 40}}
             if "/git/ref/heads/automation/" in path:
                 return None
+            if "/contents/Formula/" in path:
+                return None
             if path == "/graphql":
                 return {"data": {"createCommitOnBranch": {"commit": {"oid": "b" * 40, "signature": {"isValid": True}}}}}
             if "/pulls?" in path:
@@ -117,6 +120,21 @@ class SyncTests(unittest.TestCase):
         self.assertNotEqual(mutation['variables']['input']['branch']['branchName'], 'main')
         self.assertTrue(any(path.endswith('/pulls') for path, body in writes))
 
+    def test_proposal_rechecks_main_before_creating_a_downgrade_branch(self):
+        writes = []
+        def api(path, body=None):
+            if body is not None:
+                writes.append(path)
+            if path.endswith('/git/ref/heads/main'):
+                return {"object": {"sha": "a" * 40}}
+            if '/contents/Formula/' in path:
+                return {"content": base64.b64encode(b'class InferenceEngine < Formula\n  version "0.1.0-alpha.16"\nend\n').decode()}
+            return None
+        with patch.object(sync, 'api', side_effect=api):
+            with self.assertRaisesRegex(ValueError, 'downgrade'):
+                sync.propose(b'class InferenceEngine < Formula\n  version "0.1.0-alpha.15"\nend\n', 'v0.1.0-alpha.15')
+        self.assertEqual(writes, [])
+
     def test_unverified_commit_cannot_be_proposed_for_review(self):
         writes = []
         def api(path, body=None):
@@ -125,6 +143,8 @@ class SyncTests(unittest.TestCase):
             if path.endswith('/git/ref/heads/main'):
                 return {"object": {"sha": "a" * 40}}
             if '/git/ref/heads/automation/' in path:
+                return None
+            if '/contents/Formula/' in path:
                 return None
             if path == '/graphql':
                 return {"data": {"createCommitOnBranch": {"commit": {"oid": "b" * 40, "signature": {"isValid": False}}}}}
