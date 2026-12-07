@@ -1,25 +1,25 @@
 class InferenceEngine < Formula
   desc "Native RDF inference engine"
   homepage "https://legra-ai.github.io/inference-engine/"
-  version "0.1.0-alpha.18"
+  version "0.1.0-alpha.28"
   license any_of: ["MIT", "Apache-2.0"]
 
   on_macos do
     depends_on arch: :arm64
     on_arm do
-      url "https://github.com/legra-ai/inference-engine/releases/download/v0.1.0-alpha.18/inference-engine-aarch64-apple-darwin.zip"
-      sha256 "8ccb217c8b8d02b16a992d2256971fd186833f339bd705db0b1b63b7b18d8e2c"
+      url "https://github.com/legra-ai/inference-engine/releases/download/v0.1.0-alpha.28/inference-engine-aarch64-apple-darwin.zip"
+      sha256 "f8e9b03a20784d75914063c6fcf48f386ef6303318e062df844eaf271589def9"
     end
   end
 
   on_linux do
     on_intel do
-      url "https://github.com/legra-ai/inference-engine/releases/download/v0.1.0-alpha.18/inference-engine-x86_64-unknown-linux-gnu.zip"
-      sha256 "c56c20717c4750e811e33a399a351d0a228197043d0b8531ce92590bca6dc9cf"
+      url "https://github.com/legra-ai/inference-engine/releases/download/v0.1.0-alpha.28/inference-engine-x86_64-unknown-linux-gnu.zip"
+      sha256 "0b98bf0a7433442a78562cfcf7dc9066a92664af005df437ba655ae5c9344bb3"
     end
     on_arm do
-      url "https://github.com/legra-ai/inference-engine/releases/download/v0.1.0-alpha.18/inference-engine-aarch64-unknown-linux-gnu.zip"
-      sha256 "d28841f9e6fabbcb87ac0530689b11f27a8290f5cacfcb2e1522197719e5caa0"
+      url "https://github.com/legra-ai/inference-engine/releases/download/v0.1.0-alpha.28/inference-engine-aarch64-unknown-linux-gnu.zip"
+      sha256 "5178ee8146d72b927a87cb78ec474e9c8887144ee88c81562e0b752e17ddda87"
     end
   end
 
