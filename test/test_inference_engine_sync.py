@@ -100,7 +100,7 @@ class SyncTests(unittest.TestCase):
 
     def test_update_proposals_use_a_signed_commit_on_a_separate_branch(self):
         writes = []
-        def api(path, body=None):
+        def api(path, body=None, method=None):
             if body is not None:
                 writes.append((path, body))
             if path.endswith("/git/ref/heads/main"):
@@ -109,11 +109,13 @@ class SyncTests(unittest.TestCase):
                 return None
             if "/contents/Formula/" in path:
                 return None
+            if path == "/graphql" and "enablePullRequestAutoMerge" in body["query"]:
+                return {"data": {"enablePullRequestAutoMerge": {"pullRequest": {"number": 1}}}}
             if path == "/graphql":
                 return {"data": {"createCommitOnBranch": {"commit": {"oid": "b" * 40, "signature": {"isValid": True}}}}}
             if "/pulls?" in path:
                 return []
-            return {"html_url": "https://github.com/legra-ai/homebrew-tap/pull/1"}
+            return {"html_url": "https://github.com/legra-ai/homebrew-tap/pull/1", "node_id": "PR_1", "number": 1, "head": {"sha": "b" * 40}}
         with patch.object(sync, "api", side_effect=api), patch('builtins.print'):
             sync.propose(b"verified formula", "v0.1.0-alpha.14")
         ref = next(body for path, body in writes if path.endswith('/git/refs'))
@@ -125,7 +127,7 @@ class SyncTests(unittest.TestCase):
 
     def test_proposal_rechecks_main_before_creating_a_downgrade_branch(self):
         writes = []
-        def api(path, body=None):
+        def api(path, body=None, method=None):
             if body is not None:
                 writes.append(path)
             if path.endswith('/git/ref/heads/main'):
@@ -139,7 +141,7 @@ class SyncTests(unittest.TestCase):
         self.assertEqual(writes, [])
 
     def existing_branch_api(self, writes, partial=False, verified=True, extra_file=False):
-        def api(path, body=None):
+        def api(path, body=None, method=None):
             if body is not None:
                 writes.append(path)
             if path.endswith('/git/ref/heads/main'):
@@ -150,6 +152,8 @@ class SyncTests(unittest.TestCase):
                 return {"content": base64.b64encode(b'verified formula').decode()}
             if '/git/ref/heads/automation/' in path:
                 return {"object": {"sha": ('a' if partial else 'b') * 40}}
+            if path == '/graphql' and 'enablePullRequestAutoMerge' in body['query']:
+                return {"data": {"enablePullRequestAutoMerge": {"pullRequest": {"number": 1}}}}
             if path == '/graphql':
                 return {"data": {"createCommitOnBranch": {"commit": {"oid": "b" * 40, "signature": {"isValid": True}}}}}
             if '/git/commits/' in path:
@@ -161,7 +165,7 @@ class SyncTests(unittest.TestCase):
                 return {"files": files}
             if '/pulls?' in path:
                 return []
-            return {"html_url": "https://github.com/legra-ai/homebrew-tap/pull/1"}
+            return {"html_url": "https://github.com/legra-ai/homebrew-tap/pull/1", "node_id": "PR_1", "number": 1, "head": {"sha": "b" * 40}}
         return api
 
     def test_interrupted_branch_creation_resumes_with_the_expected_head_guard(self):
@@ -189,11 +193,11 @@ class SyncTests(unittest.TestCase):
         writes = []
         with patch.object(sync, 'api', side_effect=self.existing_branch_api(writes)), patch('builtins.print'):
             sync.propose(b'verified formula', 'v0.1.0-alpha.14')
-        self.assertEqual(writes, ['/repos/legra-ai/homebrew-tap/pulls'])
+        self.assertEqual(writes, ['/repos/legra-ai/homebrew-tap/pulls', '/graphql'])
 
     def test_unverified_commit_cannot_be_proposed_for_review(self):
         writes = []
-        def api(path, body=None):
+        def api(path, body=None, method=None):
             if body is not None:
                 writes.append(path)
             if path.endswith('/git/ref/heads/main'):
@@ -241,6 +245,57 @@ class SyncTests(unittest.TestCase):
                 sync.install_formula(path, formula + b"# different", release["tag_name"])
             with self.assertRaisesRegex(ValueError, "downgrade"):
                 sync.install_formula(path, formula, "v0.1.0-alpha.13")
+
+    def publish_api(self, writes, merge_error=None, open_pulls=()):
+        def api(path, body=None, method=None):
+            if body is not None:
+                writes.append((method or 'POST', path, body))
+            if path == '/graphql':
+                if merge_error:
+                    return {"errors": [{"message": merge_error}]}
+                return {"data": {"enablePullRequestAutoMerge": {"pullRequest": {"number": 9}}}}
+            if '/pulls?state=open' in path:
+                return [{"number": n, "head": {"ref": ref}} for n, ref in open_pulls]
+            return {}
+        return api
+
+    def test_formula_pull_requests_merge_themselves_once_checks_pass(self):
+        writes = []
+        pull = {"node_id": "PR_9", "number": 9, "head": {"sha": "c" * 40}}
+        with patch.object(sync, 'api', side_effect=self.publish_api(writes)):
+            sync.publish(pull)
+        (method, path, body), = writes
+        self.assertEqual((method, path), ('POST', '/graphql'))
+        self.assertIn('mergeMethod:SQUASH', body['query'])
+        self.assertEqual(body['variables'], {"id": "PR_9"})
+
+    def test_a_pull_request_whose_checks_already_passed_is_merged_now(self):
+        writes = []
+        pull = {"node_id": "PR_9", "number": 9, "head": {"sha": "c" * 40}}
+        api = self.publish_api(writes, merge_error="Pull request is in clean status")
+        with patch.object(sync, 'api', side_effect=api):
+            sync.publish(pull)
+        self.assertEqual(writes[-1], ('PUT', '/repos/legra-ai/homebrew-tap/pulls/9/merge',
+                                      {"merge_method": "squash", "sha": "c" * 40}))
+
+    def test_other_auto_merge_failures_are_fatal(self):
+        pull = {"node_id": "PR_9", "number": 9, "head": {"sha": "c" * 40}}
+        with patch.object(sync, 'api', side_effect=self.publish_api([], merge_error="Resource not accessible")):
+            with self.assertRaisesRegex(ValueError, 'auto-merge'):
+                sync.publish(pull)
+
+    def test_older_formula_proposals_are_closed_and_others_left_alone(self):
+        writes = []
+        open_pulls = [(73, 'automation/inference-engine-0.1.0-alpha.25'),
+                      (78, 'automation/inference-engine-0.1.0-alpha.32'),
+                      (79, 'automation/inference-engine-0.1.0-alpha.33'),
+                      (75, 'ci/grapharch')]
+        with patch.object(sync, 'api', side_effect=self.publish_api(writes, open_pulls=open_pulls)):
+            sync.retire_superseded('v0.1.0-alpha.32')
+        closed = [path for method, path, body in writes if method == 'PATCH']
+        self.assertEqual(closed, ['/repos/legra-ai/homebrew-tap/pulls/73'])
+        self.assertTrue(any(path.endswith('/issues/73/comments') for _, path, _ in writes))
+
 
 if __name__ == "__main__":
     unittest.main()
