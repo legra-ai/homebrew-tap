@@ -1,4 +1,8 @@
-"""Verify upstream native artifacts and propose a signed Homebrew formula update."""
+"""Verify upstream native artifacts and publish a signed Homebrew formula update.
+
+The update is a pull request that merges itself once the installation tests pass,
+so `brew upgrade` follows releases without manual review; older proposals it
+supersedes are closed."""
 import argparse
 import base64
 import hashlib
@@ -23,7 +27,7 @@ def number(tag):
     return int(match[1])
 
 
-def api(path, body=None):
+def api(path, body=None, method=None):
     if not path.startswith("/") or "://" in path:
         raise ValueError("Expected an API-relative path")
     headers = {"Accept": "application/vnd.github+json", "User-Agent": "legra-formula-sync",
@@ -31,7 +35,7 @@ def api(path, body=None):
     if token := os.environ.get("GH_TOKEN"):
         headers["Authorization"] = "Bearer " + token
     data = None if body is None else json.dumps(body).encode()
-    request = Request("https://api.github.com" + path, data=data, headers=headers)
+    request = Request("https://api.github.com" + path, data=data, headers=headers, method=method)
     try:
         with urlopen(request, timeout=30) as response:
             payload = response.read(4 * 1024 * 1024 + 1)
@@ -208,13 +212,41 @@ def propose(formula, tag):
     if pulls:
         if len(pulls) != 1 or pulls[0]["state"] != "open":
             raise ValueError("Formula update PR is already closed; owner review required")
-        print(pulls[0]["html_url"])
+        pull = pulls[0]
+    else:
+        pull = api("/repos/" + REPOSITORY + "/pulls", {
+            "title": "chore(formula): update inference-engine to " + tag[1:], "head": branch, "base": "main",
+            "body": "Copies the generated formula from " + UPSTREAM + "/releases/tag/" + tag
+                    + ". All three Homebrew archives, manifests, source revisions, checksum files and formula URLs were verified before this proposal. It merges itself once the installation tests pass."})
+    print(pull["html_url"])
+    publish(pull)
+    retire_superseded(tag)
+
+
+def publish(pull):
+    """Merge once the required checks pass: auto-merge while they run, or now if they already passed."""
+    result = api("/graphql", {
+        "query": "mutation($id:ID!){enablePullRequestAutoMerge(input:{pullRequestId:$id,mergeMethod:SQUASH}){pullRequest{number}}}",
+        "variables": {"id": pull["node_id"]}})
+    errors = result.get("errors") or []
+    if not errors:
         return
-    result = api("/repos/" + REPOSITORY + "/pulls", {
-        "title": "chore(formula): update inference-engine to " + tag[1:], "head": branch, "base": "main",
-        "body": "Copies the generated formula from " + UPSTREAM + "/releases/tag/" + tag
-                + ". All three Homebrew archives, manifests, source revisions, checksum files and formula URLs were verified before this proposal. Installation tests gate review."})
-    print(result["html_url"])
+    if any("clean status" in error.get("message", "") for error in errors):
+        api("/repos/" + REPOSITORY + "/pulls/" + str(pull["number"]) + "/merge",
+            {"merge_method": "squash", "sha": pull["head"]["sha"]}, method="PUT")
+        return
+    raise ValueError("Enabling auto-merge failed: " + json.dumps(errors))
+
+
+def retire_superseded(tag):
+    """Close open formula PRs for older releases; the newest one supersedes them."""
+    current = number(tag)
+    for pull in api("/repos/" + REPOSITORY + "/pulls?state=open&per_page=100") or []:
+        match = re.fullmatch(r"automation/inference-engine-0\.1\.0-alpha\.([1-9][0-9]*)", pull["head"]["ref"])
+        if match and int(match[1]) < current:
+            api("/repos/" + REPOSITORY + "/issues/" + str(pull["number"]) + "/comments",
+                {"body": "Superseded by the inference-engine " + tag[1:] + " formula update."})
+            api("/repos/" + REPOSITORY + "/pulls/" + str(pull["number"]), {"state": "closed"}, method="PATCH")
 
 
 def main():
