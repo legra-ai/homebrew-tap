@@ -30,14 +30,24 @@ brew install legra-ai/tap/dotenvage
 brew install legra-ai/tap/inference-engine
 ```
 
-The formula installs the standalone Rust executable on Apple silicon macOS and
-Linux x64/ARM64. See the [installation guide](https://legra-ai.github.io/inference-engine/install/)
+Both formulae install the standalone Rust executable on Apple silicon macOS and
+Linux x64/ARM64. See the [inference-engine installation guide](https://legra-ai.github.io/inference-engine/install/)
+and the [dotenvage installation guide](https://github.com/legra-ai/dotenvage/blob/main/docs/installation.md)
 for platform requirements and other installation methods.
 
-`inference-engine` updates are proposed from the upstream release's generated
-formula. The updater verifies the release's source revision, archive bytes,
-GitHub asset digests and SHA-256 files before opening a signed update PR.
-Homebrew installation tests run before review; the updater never writes `main`.
+## How formula updates arrive
+
+Each upstream release attaches `<formula>.rb`, rendered with the checksums of
+its archives, beside a JSON identity manifest and SHA-256 file per archive.
+[Sync formulae](.github/workflows/sync-formulae.yml) runs hourly, or on a
+`repository_dispatch` of type `sync-formulae`. It verifies each latest release's
+source revision, archive bytes, GitHub asset digests and SHA-256 files before
+opening a signed update PR, which merges itself once the Homebrew installation
+tests pass. The updater never writes `main`.
+
+To add a formula, have its release attach those assets and add a
+`FormulaSource` to [`scripts/sync-formula.py`](scripts/sync-formula.py) and the
+formula to both workflow matrices.
 
 ## Upgrade
 

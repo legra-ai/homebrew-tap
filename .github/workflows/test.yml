@@ -13,23 +13,25 @@ jobs:
       - run: test/formula-contract.sh
       - run: brew style Formula/legra.rb
 
-  inference-engine-contract:
+  formula-sync-contract:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
       - uses: actions/setup-python@v7
         with:
           python-version: '3.13'
-      - run: python3 -m unittest discover -s test -p test_inference_engine_sync.py
+      - run: python3 -m unittest discover -s test -p test_formula_sync.py
 
-  inference-engine-installation:
+  formula-installation:
     strategy:
       fail-fast: false
       matrix:
         os: [macos-15, ubuntu-24.04, ubuntu-24.04-arm]
+        formula: [inference-engine, dotenvage]
     runs-on: ${{ matrix.os }}
     env:
       HOMEBREW_NO_AUTO_UPDATE: '1'
+      FORMULA: ${{ matrix.formula }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
       - uses: Homebrew/actions/setup-homebrew@b5774e604ae5b43db5b6eb59a831cb604f1ce660
@@ -40,9 +42,9 @@ jobs:
           mkdir -p "${tap%/*}" || exit 1
           ln -s "$GITHUB_WORKSPACE" "$tap" || exit 1
       - run: brew trust --tap legra-ai/tap
-      - run: brew style legra-ai/tap/inference-engine
-      - run: brew install legra-ai/tap/inference-engine
-      - run: brew test legra-ai/tap/inference-engine
+      - run: brew style "legra-ai/tap/$FORMULA"
+      - run: brew install "legra-ai/tap/$FORMULA"
+      - run: brew test "legra-ai/tap/$FORMULA"
 
   dependency-policy:
     runs-on: ubuntu-24.04
@@ -57,7 +59,7 @@ jobs:
   dependency-validation:
     name: Dependency validation
     if: always() && github.event_name == 'pull_request'
-    needs: ["formula-contract", "inference-engine-contract", "inference-engine-installation", "dependency-policy"]
+    needs: ["formula-contract", "formula-sync-contract", "formula-installation", "dependency-policy"]
     runs-on: ubuntu-24.04
     permissions: {}
     steps:
