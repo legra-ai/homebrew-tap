@@ -266,8 +266,11 @@ class FormulaSource:
         release = self.latest(api("/repos/legra-ai/" + self.name + "/releases?per_page=100"))
         formula = self.verified_formula(release)
         changed = self.install_formula(ROOT / self.path, formula, release["tag_name"])
-        if changed and propose_update:
-            self.propose(formula, release["tag_name"])
+        if propose_update:
+            if changed:
+                self.propose(formula, release["tag_name"])
+            else:
+                self.retire_superseded(release["tag_name"])
         print(self.name + (": formula updated" if changed else ": formula already matches the published release"))
 
 

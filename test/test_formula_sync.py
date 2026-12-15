@@ -67,6 +67,28 @@ class SyncTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "Unsupported"):
             ENGINE.needs_update(stable, alpha, "v0.1.0-alpha.39")
 
+    def test_sync_retires_old_proposals_when_main_already_has_the_verified_release(self):
+        release, _, formula = self.fixture(version="0.1.1")
+        with patch.object(sync, "api", return_value=[release]), \
+                patch.object(ENGINE, "verified_formula", return_value=formula), \
+                patch.object(ENGINE, "install_formula", return_value=False), \
+                patch.object(ENGINE, "propose") as propose, \
+                patch.object(ENGINE, "retire_superseded") as retire, patch("builtins.print"):
+            ENGINE.sync(True)
+        propose.assert_not_called()
+        retire.assert_called_once_with("v0.1.1")
+
+    def test_local_sync_never_retires_remote_proposals(self):
+        release, _, formula = self.fixture(version="0.1.1")
+        with patch.object(sync, "api", return_value=[release]), \
+                patch.object(ENGINE, "verified_formula", return_value=formula), \
+                patch.object(ENGINE, "install_formula", return_value=False), \
+                patch.object(ENGINE, "propose") as propose, \
+                patch.object(ENGINE, "retire_superseded") as retire, patch("builtins.print"):
+            ENGINE.sync(False)
+        propose.assert_not_called()
+        retire.assert_not_called()
+
     def test_stable_engine_proposal_retires_both_older_stable_and_alpha_proposals(self):
         writes = []
         pulls = [(1, "automation/inference-engine-0.1.0-alpha.39"),
