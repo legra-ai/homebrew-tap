@@ -68,12 +68,13 @@ def checksum(url, limit):
 class FormulaSource:
     """One upstream project whose releases publish a verified Homebrew formula."""
 
-    def __init__(self, name, class_name, tag_pattern, prerelease):
+    def __init__(self, name, class_name, tag_pattern, prerelease, previous_prereleases=None):
         self.name = name
         self.class_name = class_name
         self.upstream = "https://github.com/legra-ai/" + name
         self.tag_pattern = tag_pattern
         self.prerelease = prerelease
+        self.previous_prereleases = previous_prereleases
         self.path = "Formula/" + name + ".rb"
         self.branch_prefix = "automation/" + name + "-"
 
@@ -83,6 +84,18 @@ class FormulaSource:
         if match is None:
             raise ValueError("Unsupported " + self.name + " release version: " + tag)
         return tuple(int(part) for part in match.groups())
+
+    def previous_number(self, tag):
+        """Order historical installed/proposed alphas below their final version.
+
+        These tags are never eligible for a new release proposal.
+        """
+        if self.previous_prereleases is not None:
+            match = re.fullmatch(self.previous_prereleases, tag)
+            if match is not None:
+                major, minor, patch, alpha = (int(part) for part in match.groups())
+                return major, minor, patch, 0, alpha
+        return (*self.number(tag), 1, 0)
 
     def is_release(self, release):
         return (release.get("draft") is False and release.get("prerelease") is self.prerelease
@@ -145,12 +158,12 @@ class FormulaSource:
         return formula
 
     def needs_update(self, current_formula, formula, tag):
-        proposed = self.number(tag)
+        proposed = (*self.number(tag), 1, 0)
         if current_formula is not None:
             current = re.findall(rb'^  version "([^"\n]+)"$', current_formula, re.M)
             if len(current) != 1:
                 raise ValueError("Expected one installed formula version")
-            previous = self.number("v" + current[0].decode())
+            previous = self.previous_number("v" + current[0].decode())
             if proposed < previous:
                 raise ValueError("Refusing formula downgrade")
             if proposed == previous:
@@ -235,13 +248,16 @@ class FormulaSource:
 
     def retire_superseded(self, tag):
         """Close open formula PRs for older releases; the newest one supersedes them."""
-        current = self.number(tag)
+        current = (*self.number(tag), 1, 0)
         for pull in api("/repos/" + REPOSITORY + "/pulls?state=open&per_page=100") or []:
             ref = pull["head"]["ref"]
             if not ref.startswith(self.branch_prefix):
                 continue
             proposed = "v" + ref[len(self.branch_prefix):]
-            if re.fullmatch(self.tag_pattern, proposed) and self.number(proposed) < current:
+            recognized = (re.fullmatch(self.tag_pattern, proposed) is not None
+                          or (self.previous_prereleases is not None
+                              and re.fullmatch(self.previous_prereleases, proposed) is not None))
+            if recognized and self.previous_number(proposed) < current:
                 api("/repos/" + REPOSITORY + "/issues/" + str(pull["number"]) + "/comments",
                     {"body": "Superseded by the " + self.name + " " + tag[1:] + " formula update."})
                 api("/repos/" + REPOSITORY + "/pulls/" + str(pull["number"]), {"state": "closed"}, method="PATCH")
@@ -272,7 +288,8 @@ def publish(pull):
 
 STABLE = r"v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)"
 SOURCES = {source.name: source for source in (
-    FormulaSource("inference-engine", "InferenceEngine", r"v0\.1\.0-alpha\.([1-9][0-9]*)", prerelease=True),
+    FormulaSource("inference-engine", "InferenceEngine", STABLE, prerelease=False,
+                  previous_prereleases=r"v(0)\.(1)\.(0)-alpha\.([1-9][0-9]*)"),
     FormulaSource("dotenvage", "Dotenvage", STABLE, prerelease=False),
 )}
 

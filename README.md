@@ -43,7 +43,10 @@ its archives, beside a JSON identity manifest and SHA-256 file per archive.
 `repository_dispatch` of type `sync-formulae`. It verifies each latest release's
 source revision, archive bytes, GitHub asset digests and SHA-256 files before
 opening a signed update PR, which merges itself once the Homebrew installation
-tests pass. The updater never writes `main`.
+tests pass. The updater never writes `main`. Both projects now select published stable
+`major.minor.patch` releases. Historical inference-engine alphas are recognized
+only to upgrade an existing formula and retire superseded proposals; they are
+never selected for new updates.
 
 To add a formula, have its release attach those assets and add a
 `FormulaSource` to [`scripts/sync-formula.py`](scripts/sync-formula.py) and the

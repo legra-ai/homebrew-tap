@@ -18,7 +18,7 @@ ENGINE = sync.SOURCES["inference-engine"]
 DOTENVAGE = sync.SOURCES["dotenvage"]
 
 class SyncTests(unittest.TestCase):
-    def fixture(self, source=ENGINE, version="0.1.0-alpha.14"):
+    def fixture(self, source=ENGINE, version="0.1.14"):
         base = source.upstream + "/releases/download/v" + version + "/"
         payloads = {}
         lines = ["class " + source.class_name + " < Formula", '  version "' + version + '"']
@@ -44,6 +44,40 @@ class SyncTests(unittest.TestCase):
     def verify(self, release, payloads, source=ENGINE):
         with patch.object(sync, "download", side_effect=lambda url, limit: payloads[url]), patch.object(sync, "checksum", side_effect=lambda url, limit: hashlib.sha256(payloads[url]).hexdigest()):
             return source.verified_formula(release)
+
+    def test_engine_selects_stable_release_instead_of_historical_alphas(self):
+        stable, payloads, formula = self.fixture(version="0.1.1")
+        stable["prerelease"] = False
+        alpha = dict(stable, tag_name="v0.1.0-alpha.39", prerelease=True)
+        draft = dict(stable, tag_name="v0.1.2", draft=True)
+        self.assertEqual(ENGINE.latest([alpha, draft, stable]), stable)
+        self.assertEqual(self.verify(stable, payloads), formula)
+        with self.assertRaisesRegex(ValueError, "Unsupported"):
+            ENGINE.number(alpha["tag_name"])
+        with self.assertRaisesRegex(ValueError, "published"):
+            ENGINE.latest([alpha, draft])
+
+    def test_installed_alpha_can_migrate_to_stable_without_weakening_version_guards(self):
+        alpha = b'class InferenceEngine < Formula\n  version "0.1.0-alpha.39"\nend\n'
+        stable = b'class InferenceEngine < Formula\n  version "0.1.1"\nend\n'
+        self.assertTrue(ENGINE.needs_update(alpha, stable, "v0.1.1"))
+        self.assertFalse(ENGINE.needs_update(stable, stable, "v0.1.1"))
+        with self.assertRaisesRegex(ValueError, "downgrade"):
+            ENGINE.needs_update(stable, b"older", "v0.1.0")
+        with self.assertRaisesRegex(ValueError, "Unsupported"):
+            ENGINE.needs_update(stable, alpha, "v0.1.0-alpha.39")
+
+    def test_stable_engine_proposal_retires_both_older_stable_and_alpha_proposals(self):
+        writes = []
+        pulls = [(1, "automation/inference-engine-0.1.0-alpha.39"),
+                 (2, "automation/inference-engine-0.1.0"),
+                 (3, "automation/inference-engine-0.1.1"),
+                 (4, "automation/inference-engine-0.1.2"),
+                 (5, "automation/dotenvage-0.8.56")]
+        with patch.object(sync, "api", side_effect=self.publish_api(writes, open_pulls=pulls)):
+            ENGINE.retire_superseded("v0.1.1")
+        self.assertEqual([path for method, path, _ in writes if method == "PATCH"],
+                         ["/repos/legra-ai/homebrew-tap/pulls/1", "/repos/legra-ai/homebrew-tap/pulls/2"])
 
     def test_scheduled_updates_propose_prs_and_installation_is_validated(self):
         workflow = (ROOT / '.github/workflows/sync-formulae.yml').read_text()
@@ -78,7 +112,7 @@ class SyncTests(unittest.TestCase):
     def test_formula_cannot_point_to_a_different_release(self):
         release, payloads, _ = self.fixture()
         url = next(url for url in payloads if url.endswith(".rb"))
-        payloads[url] = payloads[url].replace(b"alpha.14/", b"alpha.99/")
+        payloads[url] = payloads[url].replace(b"0.1.14/", b"0.1.99/")
         next(asset for asset in release["assets"] if asset["name"].endswith(".rb"))["digest"] = "sha256:" + hashlib.sha256(payloads[url]).hexdigest()
         with self.assertRaisesRegex(ValueError, "formula"):
             self.verify(release, payloads)
@@ -123,9 +157,9 @@ class SyncTests(unittest.TestCase):
                 return []
             return {"html_url": "https://github.com/legra-ai/homebrew-tap/pull/1", "node_id": "PR_1", "number": 1, "head": {"sha": "b" * 40}}
         with patch.object(sync, "api", side_effect=api), patch('builtins.print'):
-            ENGINE.propose(b"verified formula", "v0.1.0-alpha.14")
+            ENGINE.propose(b"verified formula", "v0.1.14")
         ref = next(body for path, body in writes if path.endswith('/git/refs'))
-        self.assertEqual(ref['ref'], 'refs/heads/automation/inference-engine-0.1.0-alpha.14')
+        self.assertEqual(ref['ref'], 'refs/heads/automation/inference-engine-0.1.14')
         mutation = next(body for path, body in writes if path == '/graphql')
         self.assertEqual(mutation['variables']['input']['expectedHeadOid'], 'a' * 40)
         self.assertNotEqual(mutation['variables']['input']['branch']['branchName'], 'main')
@@ -139,11 +173,11 @@ class SyncTests(unittest.TestCase):
             if path.endswith('/git/ref/heads/main'):
                 return {"object": {"sha": "a" * 40}}
             if '/contents/Formula/' in path:
-                return {"content": base64.b64encode(b'class InferenceEngine < Formula\n  version "0.1.0-alpha.16"\nend\n').decode()}
+                return {"content": base64.b64encode(b'class InferenceEngine < Formula\n  version "0.1.16"\nend\n').decode()}
             return None
         with patch.object(sync, 'api', side_effect=api):
             with self.assertRaisesRegex(ValueError, 'downgrade'):
-                ENGINE.propose(b'class InferenceEngine < Formula\n  version "0.1.0-alpha.15"\nend\n', 'v0.1.0-alpha.15')
+                ENGINE.propose(b'class InferenceEngine < Formula\n  version "0.1.15"\nend\n', 'v0.1.15')
         self.assertEqual(writes, [])
 
     def existing_branch_api(self, writes, partial=False, verified=True, extra_file=False):
@@ -177,7 +211,7 @@ class SyncTests(unittest.TestCase):
     def test_interrupted_branch_creation_resumes_with_the_expected_head_guard(self):
         writes = []
         with patch.object(sync, 'api', side_effect=self.existing_branch_api(writes, partial=True)), patch('builtins.print'):
-            ENGINE.propose(b'verified formula', 'v0.1.0-alpha.14')
+            ENGINE.propose(b'verified formula', 'v0.1.14')
         self.assertIn('/graphql', writes)
         self.assertFalse(any(path.endswith('/git/refs') for path in writes))
 
@@ -185,20 +219,20 @@ class SyncTests(unittest.TestCase):
         writes = []
         with patch.object(sync, 'api', side_effect=self.existing_branch_api(writes, verified=False)):
             with self.assertRaisesRegex(ValueError, 'verified'):
-                ENGINE.propose(b'verified formula', 'v0.1.0-alpha.14')
+                ENGINE.propose(b'verified formula', 'v0.1.14')
         self.assertEqual(writes, [])
 
     def test_existing_branch_with_unrelated_changes_is_not_proposed(self):
         writes = []
         with patch.object(sync, 'api', side_effect=self.existing_branch_api(writes, extra_file=True)):
             with self.assertRaisesRegex(ValueError, 'unrelated'):
-                ENGINE.propose(b'verified formula', 'v0.1.0-alpha.14')
+                ENGINE.propose(b'verified formula', 'v0.1.14')
         self.assertEqual(writes, [])
 
     def test_existing_verified_formula_only_branch_can_be_proposed(self):
         writes = []
         with patch.object(sync, 'api', side_effect=self.existing_branch_api(writes)), patch('builtins.print'):
-            ENGINE.propose(b'verified formula', 'v0.1.0-alpha.14')
+            ENGINE.propose(b'verified formula', 'v0.1.14')
         self.assertEqual(writes, ['/repos/legra-ai/homebrew-tap/pulls', '/graphql'])
 
     def test_unverified_commit_cannot_be_proposed_for_review(self):
@@ -217,14 +251,14 @@ class SyncTests(unittest.TestCase):
             return {}
         with patch.object(sync, 'api', side_effect=api):
             with self.assertRaisesRegex(ValueError, 'verified'):
-                ENGINE.propose(b'verified formula', 'v0.1.0-alpha.14')
+                ENGINE.propose(b'verified formula', 'v0.1.14')
         self.assertFalse(any(path.endswith('/pulls') for path in writes))
 
     def test_unpublished_and_incomplete_latest_release_never_fall_back(self):
         release, payloads, _ = self.fixture()
         draft = copy.deepcopy(release)
         draft["draft"] = True
-        draft["tag_name"] = "v0.1.0-alpha.15"
+        draft["tag_name"] = "v0.1.15"
         self.assertEqual(ENGINE.latest([draft, release]), release)
         release["assets"] = []
         with self.assertRaisesRegex(ValueError, "asset"):
@@ -250,7 +284,7 @@ class SyncTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "version"):
                 ENGINE.install_formula(path, formula + b"# different", release["tag_name"])
             with self.assertRaisesRegex(ValueError, "downgrade"):
-                ENGINE.install_formula(path, formula, "v0.1.0-alpha.13")
+                ENGINE.install_formula(path, formula, "v0.1.13")
 
     def publish_api(self, writes, merge_error=None, open_pulls=()):
         def api(path, body=None, method=None):
@@ -292,12 +326,12 @@ class SyncTests(unittest.TestCase):
 
     def test_older_formula_proposals_are_closed_and_others_left_alone(self):
         writes = []
-        open_pulls = [(73, 'automation/inference-engine-0.1.0-alpha.25'),
-                      (78, 'automation/inference-engine-0.1.0-alpha.32'),
-                      (79, 'automation/inference-engine-0.1.0-alpha.33'),
+        open_pulls = [(73, 'automation/inference-engine-0.1.25'),
+                      (78, 'automation/inference-engine-0.1.32'),
+                      (79, 'automation/inference-engine-0.1.33'),
                       (75, 'ci/grapharch')]
         with patch.object(sync, 'api', side_effect=self.publish_api(writes, open_pulls=open_pulls)):
-            ENGINE.retire_superseded('v0.1.0-alpha.32')
+            ENGINE.retire_superseded('v0.1.32')
         closed = [path for method, path, body in writes if method == 'PATCH']
         self.assertEqual(closed, ['/repos/legra-ai/homebrew-tap/pulls/73'])
         self.assertTrue(any(path.endswith('/issues/73/comments') for _, path, _ in writes))
@@ -337,7 +371,7 @@ class SyncTests(unittest.TestCase):
         writes = []
         open_pulls = [(80, 'automation/dotenvage-0.8.54'),
                       (81, 'automation/dotenvage-0.8.56'),
-                      (82, 'automation/inference-engine-0.1.0-alpha.1')]
+                      (82, 'automation/inference-engine-0.1.1')]
         with patch.object(sync, 'api', side_effect=self.publish_api(writes, open_pulls=open_pulls)):
             DOTENVAGE.retire_superseded('v0.8.55')
         closed = [path for method, path, body in writes if method == 'PATCH']
