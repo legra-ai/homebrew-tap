@@ -1,25 +1,25 @@
 class Dotenvage < Formula
   desc "Dotenv with age encryption: encrypt/decrypt secrets in .env files"
   homepage "https://github.com/legra-ai/dotenvage"
-  version "0.8.56"
+  version "0.8.58"
   license any_of: ["MIT", "Apache-2.0"]
 
   on_macos do
     depends_on arch: :arm64
     on_arm do
-      url "https://github.com/legra-ai/dotenvage/releases/download/v0.8.56/dotenvage-aarch64-apple-darwin.zip"
-      sha256 "ca590b25996752ad3509c67050a8653a6cf292ae00a26c7e62d311a0de8266b7"
+      url "https://github.com/legra-ai/dotenvage/releases/download/v0.8.58/dotenvage-aarch64-apple-darwin.zip"
+      sha256 "42d02ce1a079f8609b996e09b3af72cdbfbb5d7f42f380e46b7472d715d9acc2"
     end
   end
 
   on_linux do
     on_intel do
-      url "https://github.com/legra-ai/dotenvage/releases/download/v0.8.56/dotenvage-x86_64-unknown-linux-gnu.zip"
-      sha256 "71dee8e2fe2c26df39034df5c19c8abf0797bd566d9251a7b4754ea342722b13"
+      url "https://github.com/legra-ai/dotenvage/releases/download/v0.8.58/dotenvage-x86_64-unknown-linux-gnu.zip"
+      sha256 "9d82fb09260135fa435c234c7b8b0b22338232ae8e39cd0fffa6e1c21953bef3"
     end
     on_arm do
-      url "https://github.com/legra-ai/dotenvage/releases/download/v0.8.56/dotenvage-aarch64-unknown-linux-gnu.zip"
-      sha256 "db57f5d695e78400ab89b155f174df654f475fc04622171fead150ac0e0b4a95"
+      url "https://github.com/legra-ai/dotenvage/releases/download/v0.8.58/dotenvage-aarch64-unknown-linux-gnu.zip"
+      sha256 "c83e06048ec755a634c97c28c0b57ff2cab6a018f1a772f3cd024055b91af1c0"
     end
   end
 
