@@ -294,6 +294,7 @@ SOURCES = {source.name: source for source in (
     FormulaSource("inference-engine", "InferenceEngine", STABLE, prerelease=False,
                   previous_prereleases=r"v(0)\.(1)\.(0)-alpha\.([1-9][0-9]*)"),
     FormulaSource("dotenvage", "Dotenvage", STABLE, prerelease=False),
+    FormulaSource("owl-profile-validator", "OwlProfileValidator", STABLE, prerelease=False),
 )}
 
 
