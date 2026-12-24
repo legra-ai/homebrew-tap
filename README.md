@@ -30,9 +30,16 @@ brew install legra-ai/tap/dotenvage
 brew install legra-ai/tap/inference-engine
 ```
 
-Both formulae install the standalone Rust executable on Apple silicon macOS and
-Linux x64/ARM64. See the [inference-engine installation guide](https://legra-ai.github.io/inference-engine/install/)
-and the [dotenvage installation guide](https://github.com/legra-ai/dotenvage/blob/main/docs/installation.md)
+## Install owl-profile-validator
+
+```bash
+brew install legra-ai/tap/owl-profile-validator
+```
+
+These formulae install the standalone Rust executable on Apple silicon macOS and
+Linux x64/ARM64. See the [inference-engine installation guide](https://legra-ai.github.io/inference-engine/install/),
+the [dotenvage installation guide](https://github.com/legra-ai/dotenvage/blob/main/docs/installation.md)
+and the [owl-profile-validator installation guide](https://legra-ai.github.io/owl-profile-validator/command-line/install/)
 for platform requirements and other installation methods.
 
 ## How formula updates arrive
@@ -43,7 +50,7 @@ its archives, beside a JSON identity manifest and SHA-256 file per archive.
 `repository_dispatch` of type `sync-formulae`. It verifies each latest release's
 source revision, archive bytes, GitHub asset digests and SHA-256 files before
 opening a signed update PR, which merges itself once the Homebrew installation
-tests pass. The updater never writes `main`. Both projects now select published stable
+tests pass. The updater never writes `main`. All projects select published stable
 `major.minor.patch` releases. Historical inference-engine alphas are recognized
 only to upgrade an existing formula and retire superseded proposals; they are
 never selected for new updates.
