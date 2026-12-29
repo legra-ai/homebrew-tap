@@ -1,25 +1,25 @@
 class OwlProfileValidator < Formula
   desc "Find out which OWL 2 profiles an ontology fits"
   homepage "https://legra-ai.github.io/owl-profile-validator/command-line/"
-  version "0.0.43"
+  version "0.0.45"
   license "Apache-2.0"
 
   on_macos do
     depends_on arch: :arm64
     on_arm do
-      url "https://github.com/legra-ai/owl-profile-validator/releases/download/v0.0.43/owl-profile-validator-aarch64-apple-darwin.zip"
-      sha256 "4fbad13983dd8f93c5ac7b05f8f277836b667a66e67d1501806955898898a2a0"
+      url "https://github.com/legra-ai/owl-profile-validator/releases/download/v0.0.45/owl-profile-validator-aarch64-apple-darwin.zip"
+      sha256 "038f6ba17280a7472f2bb51a2a3073c0b5af77b847002aba936c1640edb4ab2a"
     end
   end
 
   on_linux do
     on_arm do
-      url "https://github.com/legra-ai/owl-profile-validator/releases/download/v0.0.43/owl-profile-validator-aarch64-unknown-linux-gnu.zip"
-      sha256 "a8ce2774732db6df2442a21f820d8b1e0e3b55fdc29819eabdaca47ab24a2746"
+      url "https://github.com/legra-ai/owl-profile-validator/releases/download/v0.0.45/owl-profile-validator-aarch64-unknown-linux-gnu.zip"
+      sha256 "ccbb260ff730ee351323f9041bfbbd75fa5381f71a2331146266542833836780"
     end
     on_intel do
-      url "https://github.com/legra-ai/owl-profile-validator/releases/download/v0.0.43/owl-profile-validator-x86_64-unknown-linux-gnu.zip"
-      sha256 "0713c8d4f80088da343a754546b092f23066846da6dcb34ad92369fcc3942978"
+      url "https://github.com/legra-ai/owl-profile-validator/releases/download/v0.0.45/owl-profile-validator-x86_64-unknown-linux-gnu.zip"
+      sha256 "4db966ca38b4432acd9c6abd4f8e2ba55008443124799b1174f01381faa7cccf"
     end
   end
 
